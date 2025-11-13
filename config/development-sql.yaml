@@ -1,0 +1,288 @@
+# Dynamic configuration for temporal development
+limit.maxIDLength:
+  - value: 255
+    constraints: {}
+
+frontend.enableTokenNamespaceEnforcement:
+  - value: false
+    constraints: {}
+
+limit.maxCacheSize:
+  - value: 500
+    constraints: {}
+
+limit.blobSizeLimitError:
+  - value: 2000000  # 2MB
+    constraints: {}
+
+limit.blobSizeLimitWarn:
+  - value: 500000   # 500KB
+    constraints: {}
+
+limit.historySizeLimitError:
+  - value: 20000000  # 20MB
+    constraints: {}
+
+limit.historyCountLimitError:
+  - value: 200000
+    constraints: {}
+
+limit.enforceHistorySizeLimit:
+  - value: true
+    constraints: {}
+
+limit.enforceHistoryCountLimit:
+  - value: true
+    constraints: {}
+
+history.persistSizeLimitError:
+  - value: 2000000  # 2MB
+    constraints: {}
+
+history.persistSizeLimitWarn:
+  - value: 500000   # 500KB
+    constraints: {}
+
+history.defaultEventEncoding:
+  - value: "json"
+    constraints: {}
+
+system.forceSearchAttributesCacheRefreshOnRead:
+  - value: true
+    constraints: {}
+
+matching.numTaskqueueReadPartitions:
+  - value: 1
+    constraints: {}
+
+matching.numTaskqueueWritePartitions:
+  - value: 1
+    constraints: {}
+
+matching.forwarderMaxOutstandingPolls:
+  - value: 1
+    constraints: {}
+
+matching.forwarderMaxOutstandingTasks:
+  - value: 1
+    constraints: {}
+
+matching.forwarderMaxRatePerSecond:
+  - value: 10
+    constraints: {}
+
+matching.forwarderMaxChildrenPerNode:
+  - value: 20
+    constraints: {}
+
+frontend.rps:
+  - value: 3000
+    constraints: {}
+
+frontend.maxNamespaceRPSPerInstance:
+  - value: 1200
+    constraints: {}
+
+frontend.maxNamespaceBurstPerInstance:
+  - value: 1200
+    constraints: {}
+
+frontend.maxNamespaceCountPerInstance:
+  - value: 1200
+    constraints: {}
+
+frontend.maxNamespaceVisibilityRPSPerInstance:
+  - value: 10
+    constraints: {}
+
+frontend.maxNamespaceVisibilityBurstPerInstance:
+  - value: 10
+    constraints: {}
+
+frontend.maxPerInstanceRPS:
+  - value: 3000
+    constraints: {}
+
+frontend.maxGlobalNamespaceRPSPerInstance:
+  - value: 1200
+    constraints: {}
+
+frontend.globalNamespaceRPS:
+  - value: 6000
+    constraints: {}
+
+frontend.namespaceReplicationInducingAPIsRPS:
+  - value: 20
+    constraints: {}
+
+frontend.maxIDLengthWarn:
+  - value: 100
+    constraints: {}
+
+frontend.validSearchAttributes:
+  - value: 
+      JobId: Keyword
+      JobType: Keyword
+      JobStatus: Keyword
+      TemporalChangeVersion: Keyword
+    constraints: {}
+
+frontend.enableServerVersionCheck:
+  - value: false
+    constraints: {}
+
+worker.pumpWorkers:
+  - value: 10
+    constraints: {}
+
+worker.pumpTimeout:
+  - value: "1m"
+    constraints: {}
+
+worker.longActivityPollTimeout:
+  - value: "10m"
+    constraints: {}
+
+history.historyCountLimitWarn:
+  - value: 10000
+    constraints: {}
+
+history.historyMaxPageSize:
+  - value: 1000
+    constraints: {}
+
+history_transient_workflow_partition:
+  - value: 8
+    constraints: {}
+
+history.cacheSizeLimitPerShard:
+  - value: 500
+    constraints: {}
+
+history.cacheSizeLimit:
+  - value: 500
+    constraints: {}
+
+history.maxActivityCount:
+  - value: 2000
+    constraints: {}
+
+history.maxChildExecutionCount:
+  - value: 2000
+    constraints: {}
+
+history.defaultWorkflowRetryCount:
+  - value: 10
+    constraints: {}
+
+history.defaultWorkflowTaskTimeout:
+  - value: "10s"
+    constraints: {}
+
+history.defaultActivityRetryCount:
+  - value: 10
+    constraints: {}
+
+history.defaultActivityRetryPolicy:
+  - value:
+      InitialInterval: "1s"
+      MaximumInterval: "60s"
+      BackoffCoefficient: 2.0
+      MaximumAttempts: 0
+    constraints: {}
+
+history.defaultWorkflowRetryPolicy:
+  - value:
+      InitialInterval: "1s"
+      MaximumInterval: "60s"
+      BackoffCoefficient: 2.0
+      MaximumAttempts: 0
+    constraints: {}
+
+history.shutdownDrainDuration:
+  - value: "60s"
+    constraints: {}
+
+history.numArchiveSystemWorkflowWorkers:
+  - value: 10
+    constraints: {}
+
+history.numArchiveExecutorWorkers:
+  - value: 50
+    constraints: {}
+
+history.cacheSizeLimitByShard:
+  - value: 25000
+    constraints: {}
+
+history.enableReplicationStream:
+  - value: true
+    constraints: {}
+
+history.enableWriteWorkerVersioningData:
+  - value: false
+    constraints: {}
+
+history.enableReadWorkerVersioningData:
+  - value: false
+    constraints: {}
+
+archiver.historyRequestTimeout:
+  - value: "90s"
+    constraints: {}
+
+archiver.historyMaxAttempts:
+  - value: 30
+    constraints: {}
+
+archiver.historyArchivalSizeLimit:
+  - value: 2000000
+    constraints: {}
+
+archiver.historyInlineArchivalSizeLimit:
+  - value: 500000
+    constraints: {}
+
+archiver.visibilityRequestTimeout:
+  - value: "90s"
+    constraints: {}
+
+archiver.visibilityMaxAttempts:
+  - value: 30
+    constraints: {}
+
+batcher.maxPageSize:
+  - value: 1000
+    constraints: {}
+
+batcher.rps:
+  - value: 100
+    constraints: {}
+
+batcher.concurrentActivityExecutionSize:
+  - value: 100
+    constraints: {}
+
+batcher.maxWorkflowCount:
+  - value: 10000
+    constraints: {}
+
+batcher.maxRunCount:
+  - value: 1000
+    constraints: {}
+
+worker.stickyCacheSize:
+  - value: 0
+    constraints: {}
+
+system.advancedVisibilityWritingMode:
+  - value: "off"
+    constraints: {}
+
+system.enableDBRecordUpsert:
+  - value: true
+    constraints: {}
+
+system.enableNexus:
+  - value: false
+    constraints: {}
