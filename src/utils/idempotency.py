@@ -1,13 +1,13 @@
 """
 Módulo para garantir idempotência em efeitos externos.
+Armazena registros de idempotência no PostgreSQL usando SQLAlchemy.
 """
 from typing import Any, Dict
 import json
 import hashlib
-
-# Em um sistema real, isso estaria em um banco de dados ou Redis
-# Armazenando os job_ids que já tiveram seus efeitos aplicados
-_idempotency_store = set()
+from sqlalchemy.orm import Session
+from ..db.models import IdempotencyRecord
+from ..db.database import SessionLocal
 
 
 def generate_idempotency_key(job_id: str, effect_type: str, payload: Dict[str, Any] = None) -> str:
@@ -32,55 +32,83 @@ def generate_idempotency_key(job_id: str, effect_type: str, payload: Dict[str, A
     return hashlib.sha256(key_input.encode()).hexdigest()
 
 
-def check_idempotency(key: str) -> bool:
+def check_idempotency(db: Session, key: str) -> bool:
     """
     Verifica se uma operação com esta chave já foi executada.
-    
-    Args:
-        key: Chave de idempotência gerada
-    
-    Returns:
-        bool: True se já foi executada, False caso contrário
     """
-    return key in _idempotency_store
+    record = db.query(IdempotencyRecord).filter(IdempotencyRecord.idempotency_key == key).first()
+    return record is not None
 
 
-def record_idempotency(key: str) -> None:
+def record_idempotency(db: Session, key: str, job_id: str, effect_type: str, payload: Dict[str, Any], result: Any) -> None:
     """
-    Registra que uma operação com esta chave foi executada.
+    Registra que uma operação com esta chave foi executada,
+    armazenando o resultado para reaproveitar em futuras chamadas.
+    """
+    # Check if record already exists to avoid duplicate insertion
+    existing_record = db.query(IdempotencyRecord).filter(IdempotencyRecord.idempotency_key == key).first()
     
-    Args:
-        key: Chave de idempotência para registrar
+    if existing_record:
+        # Update the existing record if needed
+        existing_record.result = result
+    else:
+        # Create a new record
+        record = IdempotencyRecord(
+            idempotency_key=key,
+            job_id=job_id,
+            effect_type=effect_type,
+            payload=payload,
+            result=result
+        )
+        db.add(record)
+    
+    db.commit()
+
+def get_idempotency_result(db: Session, key: str) -> Any:
     """
-    _idempotency_store.add(key)
+    Recupera o resultado de uma operação idempotente já executada.
+    """
+    record = db.query(IdempotencyRecord).filter(IdempotencyRecord.idempotency_key == key).first()
+    return record.result if record else None
 
 
-def execute_with_idempotency(job_id: str, effect_type: str, 
-                           effect_func, *args, **kwargs) -> Any:
+async def execute_with_idempotency(
+    job_id: str,
+    effect_type: str,
+    effect_func,
+    *args,
+    **kwargs,
+) -> Any:
     """
-    Executa uma função de efeito externo com garantia de idempotência.
-    
+    Executa uma função de efeito externo (assíncrona) com garantia de idempotência.
+
     Args:
         job_id: ID do job
         effect_type: Tipo do efeito externo
-        effect_func: Função que executa o efeito externo
+        effect_func: Função async que executa o efeito externo
         *args, **kwargs: Argumentos para a função de efeito
-    
+
     Returns:
         Resultado da função de efeito ou o resultado prévio se já executada
     """
+    payload = kwargs.get("payload", {})
+
     # Gerar chave de idempotência
-    key = generate_idempotency_key(job_id, effect_type, kwargs.get('payload', {}))
-    
-    # Verificar se já foi executada
-    if check_idempotency(key):
-        # Em um sistema real, poderíamos retornar o resultado anterior armazenado
-        return {"status": "already_executed", "key": key}
-    
-    # Executar a função de efeito
-    result = effect_func(*args, **kwargs)
-    
-    # Registrar que foi executada
-    record_idempotency(key)
-    
-    return result
+    key = generate_idempotency_key(job_id, effect_type, payload)
+
+    # Obter sessão de banco de dados
+    db = SessionLocal()
+    try:
+        # Verificar se já foi executada
+        if check_idempotency(db, key):
+            return get_idempotency_result(db, key)
+
+        # Executar a função de efeito (assumindo que é async)
+        result = await effect_func(*args, **kwargs)
+
+        # Registrar que foi executada e guardar resultado
+        record_idempotency(db, key, job_id, effect_type, payload, result)
+
+        return result
+    finally:
+        db.close()

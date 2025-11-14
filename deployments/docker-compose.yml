@@ -28,34 +28,27 @@ services:
     depends_on:
       - temporal-postgresql
     environment:
-      - DB=postgres
+      - DB=postgres12
       - DB_PORT=5432
       - POSTGRES_USER=temporal
       - POSTGRES_PWD=temporal
       - POSTGRES_SEEDS=temporal-postgresql
-      - SERVICENAME=history
-      # Configuração de persistência
       - LOG_LEVEL=info
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_CLI_ADDRESS=temporal:7233
-    command: [
-      "temporal",
-      "--config-file",
-      "/etc/temporal/config/dynamicconfig/development-sql.yaml",
-      "server"
-    ]
+      # Dynamic config: aponta diretamente para o arquivo montado
+      - DYNAMIC_CONFIG_FILE_PATH=/etc/temporal/config/dynamicconfig/development-sql.yaml
+      # Sobe todos os serviços do Temporal nesse nó (single-node)
+      - SERVICES=frontend,history,matching,worker
+    command: ["temporal", "server"]
     ports:
       - "7233:7233"                  # gRPC para clientes/worker
     volumes:
-      - ./temporal-dynamic-config:/etc/temporal/config/dynamicconfig
+      # docker-compose.yml está em deployments/, o config/ está um nível acima
+      - ../config/development-sql.yaml:/etc/temporal/config/dynamicconfig/development-sql.yaml
     restart: unless-stopped
-    # Configuração de recursos para produção
-    # deploy:
-    #   resources:
-    #     limits:
-    #       memory: 2G
-    #     reservations:
-    #       memory: 1G
+
+
 
   temporal-ui:
     image: temporalio/ui:2.27.2      # Web UI opcional
@@ -71,15 +64,21 @@ services:
 
   job-worker:
     build:
-      context: .
-      dockerfile: src/worker/Dockerfile
+      context: ../.
+      dockerfile: ./src/worker/Dockerfile
     container_name: job-worker
     depends_on:
+      - temporal-postgresql  # Wait for PostgreSQL to be ready
       - temporal
     environment:
       TEMPORAL_TARGET: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: job-task-queue
+      POSTGRES_HOST: temporal-postgresql
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: temporal
+      POSTGRES_DB: temporal
+      DB_PORT: 5432
     restart: unless-stopped
     # opcional expor porta, não é necessário para Temporal
     # ports:

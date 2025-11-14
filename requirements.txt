@@ -1,4 +1,4 @@
 # Core dependencies
 temporalio==1.9.0
-
-# For development and testing
+sqlalchemy>=2.0.0
+psycopg2-binary>=2.9.0
