@@ -1,88 +1,60 @@
 services:
-  temporal-postgresql:
+  postgres:
     image: postgres:16
-    container_name: temporal-postgresql
+    container_name: job-postgres
     environment:
-      POSTGRES_USER: temporal
-      POSTGRES_PASSWORD: temporal
-      POSTGRES_DB: temporal
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: jobdb
     ports:
       - "5432:5432"
     volumes:
-      - temporal-pgdata:/var/lib/postgresql/data
-    # Configurações para durabilidade em produção
+      - pgdata:/var/lib/postgresql/data
+      - ../src/db/migrations:/docker-entrypoint-initdb.d
     command: >
       postgres
-      -c wal_level=logical
-      -c max_wal_senders=5
-      -c max_replication_slots=5
-      -c synchronous_commit=on
-      -c fsync=on
-      -c full_page_writes=on
-      -c wal_sync_method=fdatasync
+        -c wal_level=logical
+        -c synchronous_commit=on
+        -c fsync=on
+        -c full_page_writes=on
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
-  temporal:
-    image: temporalio/server:1.29.1   # Use a versão estável oficial
-    container_name: temporal
-    depends_on:
-      - temporal-postgresql
-    environment:
-      - DB=postgres12
-      - DB_PORT=5432
-      - POSTGRES_USER=temporal
-      - POSTGRES_PWD=temporal
-      - POSTGRES_SEEDS=temporal-postgresql
-      - LOG_LEVEL=info
-      - TEMPORAL_ADDRESS=temporal:7233
-      - TEMPORAL_CLI_ADDRESS=temporal:7233
-      # Dynamic config: aponta diretamente para o arquivo montado
-      - DYNAMIC_CONFIG_FILE_PATH=/etc/temporal/config/dynamicconfig/development-sql.yaml
-      # Sobe todos os serviços do Temporal nesse nó (single-node)
-      - SERVICES=frontend,history,matching,worker
-    command: ["temporal", "server"]
-    ports:
-      - "7233:7233"                  # gRPC para clientes/worker
-    volumes:
-      # docker-compose.yml está em deployments/, o config/ está um nível acima
-      - ../config/development-sql.yaml:/etc/temporal/config/dynamicconfig/development-sql.yaml
-    restart: unless-stopped
-
-
-
-  temporal-ui:
-    image: temporalio/ui:2.27.2      # Web UI opcional
-    container_name: temporal-ui
-    depends_on:
-      - temporal
-    environment:
-      - TEMPORAL_ADDRESS=temporal:7233
-      - TEMPORAL_NAMESPACE=default
-    ports:
-      - "8080:8080"
-    restart: unless-stopped
-
-  job-worker:
+  appwrite-handler:
     build:
-      context: ../.
-      dockerfile: ./src/worker/Dockerfile
-    container_name: job-worker
+      context: ../src/appwrite
+      dockerfile: Dockerfile
+    container_name: appwrite-handler
     depends_on:
-      - temporal-postgresql  # Wait for PostgreSQL to be ready
-      - temporal
+      postgres:
+        condition: service_healthy
     environment:
-      TEMPORAL_TARGET: temporal:7233
-      TEMPORAL_NAMESPACE: default
-      TEMPORAL_TASK_QUEUE: job-task-queue
-      POSTGRES_HOST: temporal-postgresql
-      POSTGRES_USER: temporal
-      POSTGRES_PWD: temporal
-      POSTGRES_DB: temporal
+      DB_HOST: postgres
       DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: jobdb
     restart: unless-stopped
-    # opcional expor porta, não é necessário para Temporal
-    # ports:
-    #   - "8081:8081"
+
+  appwrite-sweep:
+    build:
+      context: ../src/appwrite
+      dockerfile: Dockerfile.sweep
+    container_name: appwrite-sweep
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: jobdb
+    restart: unless-stopped
 
 volumes:
-  temporal-pgdata:
+  pgdata:

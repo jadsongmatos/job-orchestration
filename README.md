@@ -1,98 +1,158 @@
-# Temporal-based Job Orchestration System
+# Job Orchestration — v2
 
-Production-ready asynchronous job orchestration system using Temporal, PostgreSQL, and Python with strong consistency guarantees.
+Transactional outbox pattern with Supabase Edge Functions + Appwrite + PostgreSQL. No Temporal dependency.
 
 ## Architecture
 
-- **Temporal Server**: Central orchestration service
-- **PostgreSQL**: Persistence for Temporal workflow state 
-- **Worker Service**: Python service that processes jobs using Temporal SDK
-- **Client Interface**: Python interface for job creation and status queries
+```
+Client → Supabase Edge Function (Deno)
+                │
+                ├── Rust WASM (regorus) — validates payload against Rego policies
+                │
+                └── PostgreSQL
+                        ├── jobs (outbox table, locked_until for crash safety)
+                        └── idempotency_records (SHA-256 key)
 
-## Production Features
+        Edge Function → Appwrite handler (fire-and-forget HTTP)
+                              │
+                              └── SELECT FOR UPDATE SKIP LOCKED → process → mark DONE
+                                                                    │
+                              Sweep CRON (1min) ←──────────────────┘
+```
 
-### Strong Consistency
-- **Workflow as Source of Truth**: The workflow state is the authoritative source of job status
-- **Query Consistency**: Queries return the most recent state after all pending events are applied
-- **No Eventual Consistency**: No separate data store for job state that could fall out of sync
+### Crash safety without a long-running worker
 
-### Durability & Resilience
-- **Explicit Retry Policies**: Workflows define retry behavior with exponential backoff
-- **Activity Heartbeats**: Detect failed workers and enable progress tracking
-- **Idempotency Protection**: External effects are protected against duplicate execution
-- **Production-Grade Configuration**: PostgreSQL configured with durability settings
+- **locked_until** — when the handler claims a job, it sets `locked_until = now() + 2min`. If the container is killed, the lock expires naturally.
+- **Sweep CRON** — runs every 60s, re-enqueues `PENDING` jobs older than 2 minutes and `PROCESSING` jobs with expired locks.
+- **Idempotency records** — SHA-256 key per external effect. If a job is reprocessed after a crash, already-applied effects return their cached result.
+
+### Validation (non-Turing-complete)
+
+Rust compiles to WASM (`wasm32-unknown-unknown`) via `wasm-pack`. Rego policies (Datalog) guarantee termination — no loops, no remote `$ref`. Policies are embedded at compile time via `include_str!`.
 
 ## Directory Structure
 
 ```
-job-orchestration/
-├── src/                      # Source code
-│   ├── activities/          # Activity definitions
-│   ├── workflows/           # Workflow definitions
-│   ├── models/              # Data models
-│   ├── utils/               # Utility functions
-│   ├── worker/              # Worker implementation
-│   └── client/              # Client interface
-├── config/                  # Temporal configuration
-├── deployments/             # Production deployment
-└── requirements.txt         # Dependencies
+src/
+├── validator/            Rust WASM crate (regorus + Rego policies)
+│   ├── Cargo.toml
+│   ├── src/lib.rs
+│   └── policies/job.rego
+├── edge-function/        Supabase Edge Function (Deno/TypeScript)
+│   └── index.ts
+├── appwrite/             Job processor + sweep (Python)
+│   ├── handler.py
+│   ├── sweep.py
+│   ├── idempotency.py
+│   ├── database.py
+│   ├── models.py
+│   ├── Dockerfile
+│   ├── Dockerfile.sweep
+│   └── requirements.txt
+└── db/
+    └── migrations/
+        ├── 001_create_jobs.sql
+        └── 002_create_idempotency_records.sql
+deployments/
+└── docker-compose.yml    Postgres + Appwrite handler + sweep
 ```
 
-## Deployment
+## Build & Run
 
-1. Deploy the services:
-   ```bash
-   docker compose -f deployments/docker-compose.yml up -d
-   ```
+### 1. Rust WASM validator
 
-2. The system is now ready to accept jobs via the client interface.
-
-## Usage
-
-### Submit a Job
 ```bash
-cd src/client
-python start_job.py
+cd src/validator
+rustup target add wasm32-unknown-unknown
+wasm-pack build --target web
 ```
 
-### Check Job Status
+The output goes to `src/validator/pkg/` — the Edge Function imports from there.
+
+### 2. Start infrastructure
+
 ```bash
-cd src/client
-python get_job_state.py
+docker compose -f deployments/docker-compose.yml up -d
 ```
 
-### Programmatic Usage
-```python
-from src.client.start_job import start_job
-from src.client.get_job_state import get_job_state
-import asyncio
+This starts:
+- **Postgres** on `:5432` (migrations run automatically via `docker-entrypoint-initdb.d`)
+- **Appwrite handler** — processes claimed jobs
+- **Appwrite sweep** — re-enqueues stuck jobs every 60s
 
-# Start a job
-await start_job('job-id', 'job-type', {'param': 'value'})
+### 3. Deploy Edge Function
 
-# Check status
-await get_job_state('job-id')
+```bash
+supabase functions deploy job-submit
 ```
 
-## Production Configuration
+Or run locally:
 
-### Services
-- Temporal Server with production-grade settings
-- PostgreSQL with synchronous commit and fsync for durability
-- Worker service with restart policies
-- Temporal UI for monitoring (optional)
+```bash
+supabase functions serve job-submit --env-file .env.local
+```
 
-### Security Considerations
-- Network restrictions between services
-- Proper resource limits and monitoring
-- Regular backup procedures for PostgreSQL
+### 4. Submit a job
 
-## Components
+```bash
+curl -X POST http://localhost:54321/functions/v1/job-submit \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $ANON_KEY" \
+  -d '{
+    "external_id": "job-001",
+    "type": "generate-report",
+    "payload": {"userId": "u-999"}
+  }'
+```
 
-- `src/models/models.py`: Job input/output models
-- `src/workflows/workflows.py`: JobWorkflow definition with retry policies
-- `src/activities/activities.py`: Job processing logic with heartbeats and idempotency
-- `src/utils/idempotency.py`: Idempotency utilities for external effects
-- `src/worker/main.py`: Production worker implementation
-- `deployments/docker-compose.yml`: Production service orchestration
-- `config/development-sql.yaml`: Temporal dynamic configuration
+Returns `202` with `{ "id": "...", "external_id": "job-001", "status": "PENDING" }`.
+
+### 5. Check job status
+
+```bash
+psql -h localhost -U postgres -d jobdb \
+  -c "SELECT id, external_id, status, attempts, locked_until FROM jobs WHERE external_id = 'job-001'"
+```
+
+## Job State Machine
+
+```
+PENDING → PROCESSING → DONE
+  ↑          │
+  └──────────┘  (locked_until expired — container killed)
+                 → ERROR (when attempts = max_attempts)
+```
+
+## Environment Variables
+
+| Variable | Default | Used by |
+|---|---|---|
+| `DB_HOST` | `localhost` | Edge Function, Appwrite |
+| `DB_PORT` | `5432` | Edge Function, Appwrite |
+| `DB_USER` | `postgres` | Edge Function, Appwrite |
+| `DB_PASSWORD` | — | Edge Function, Appwrite |
+| `DB_NAME` | `postgres` | Edge Function, Appwrite |
+| `APPWRITE_WEBHOOK_URL` | — | Edge Function |
+
+## Rego Policies
+
+Edit `src/validator/policies/job.rego` to add validation rules. Rebuild the WASM crate after changes:
+
+```bash
+cd src/validator && wasm-pack build --target web
+```
+
+Rules are evaluated at request time — no separate policy server.
+
+## Migrating from v1 (Temporal)
+
+| Temporal concept | v2 equivalent |
+|---|---|
+| Workflow state | `jobs` table columns |
+| `IdempotencyRecord` | Same table, same schema |
+| `execute_with_idempotency` | Same function, ported to `src/appwrite/idempotency.py` |
+| Worker long-polling | HTTP handler (`handler.py`) |
+| `activity.heartbeat` | `locked_until` column + sweep |
+| `RetryPolicy` values | `max_attempts` column (default 5), lock timeout 120s |
+| `start_workflow` | `INSERT ... ON CONFLICT DO NOTHING` |
+| `query(get_state)` | `SELECT` on `jobs` |
